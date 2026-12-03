@@ -22,6 +22,16 @@ public class SuperDexTeleop : ModuleRules
     {
         PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+        // mochi is built with AVX2, which changes the layout of its SIMD types (and the structs
+        // holding them), so every module that sees mochi headers must build with AVX2 too. The
+        // editor's shared PCH is built without AVX2 and can't be reused, so these modules build their own.
+        if (Target.Platform == UnrealTargetPlatform.Linux)
+        {
+            MinCpuArchX64 = MinimumCpuArchitectureX64.AVX2;
+            PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+            PrivatePCHHeaderFile = "Private/LinuxPCH.h";
+        }
+
         PublicDependencyModuleNames.AddRange(new string[] {
             "Core",
             "DeveloperSettings",
@@ -52,8 +62,9 @@ public class SuperDexTeleop : ModuleRules
             //   "MeshDescription", "StaticMeshDescription", "SkeletalMeshDescription"
         }
 
-        // SuperDexRuntimeSceneLoadExample records through SuperDexRecorder, which is Win64-only.
-        bool bWithRecorder = Target.Platform == UnrealTargetPlatform.Win64;
+        // SuperDexRuntimeSceneLoadExample records through SuperDexRecorder (Win64 and Linux).
+        bool bWithRecorder = Target.Platform == UnrealTargetPlatform.Win64 ||
+            Target.Platform == UnrealTargetPlatform.Linux;
         if (bWithRecorder)
         {
             PrivateDependencyModuleNames.Add("SuperDexRecorder");
@@ -61,8 +72,8 @@ public class SuperDexTeleop : ModuleRules
         PrivateDefinitions.Add("WITH_SUPERDEX_RECORDER=" + (bWithRecorder ? "1" : "0"));
 
         // superdex_robotics controller headers include mochi_core, which throws (std::bad_alloc, ...).
-        // MSVC tolerates throw with exceptions disabled; Android clang does not.
-        if (Target.Platform == UnrealTargetPlatform.Android)
+        // MSVC tolerates throw with exceptions disabled; clang (Android, Linux) does not.
+        if (Target.Platform == UnrealTargetPlatform.Android || Target.Platform == UnrealTargetPlatform.Linux)
         {
             bEnableExceptions = true;
         }

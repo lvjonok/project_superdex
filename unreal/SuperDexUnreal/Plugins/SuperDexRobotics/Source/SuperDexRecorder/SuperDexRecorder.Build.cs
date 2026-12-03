@@ -27,6 +27,16 @@ namespace UnrealBuildTool.Rules
             // Mochi's headers use `throw`, which clang rejects when exceptions are disabled.
             bEnableExceptions = true;
 
+            // mochi is built with AVX2, which changes the layout of its SIMD types (and the structs
+            // holding them), so every module that sees mochi headers must build with AVX2 too. The
+            // editor's shared PCH is built without AVX2 and can't be reused, so these modules build their own.
+            if (Target.Platform == UnrealTargetPlatform.Linux)
+            {
+                MinCpuArchX64 = MinimumCpuArchitectureX64.AVX2;
+                PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+                PrivatePCHHeaderFile = "Private/LinuxPCH.h";
+            }
+
             PublicDependencyModuleNames.AddRange(new string[] {
                 "Core",
                 "CoreUObject",
@@ -50,6 +60,13 @@ namespace UnrealBuildTool.Rules
                 PublicAdditionalLibraries.Add(Path.Combine(libraryPath, libraryName + ".imp.lib"));
                 RuntimeDependencies.Add(Path.Combine(libraryPath, libraryName));
                 PublicDelayLoadDLLs.Add(libraryName);
+            }
+            else if (Target.Platform == UnrealTargetPlatform.Linux)
+            {
+                string libraryPath = Path.Combine(recorderPath, "lib/Linux");
+                string libraryName = "libsuperdex_recorder_shared.so";
+                PublicAdditionalLibraries.Add(Path.Combine(libraryPath, libraryName));
+                RuntimeDependencies.Add("$(BinaryOutputDir)/" + libraryName, Path.Combine(libraryPath, libraryName));
             }
         }
     }

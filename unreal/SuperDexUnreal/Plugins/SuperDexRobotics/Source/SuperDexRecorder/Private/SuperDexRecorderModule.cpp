@@ -33,9 +33,15 @@ void FSuperDexRecorderModule::StartupModule() {
   ISuperDexRoboticsModule::Get();
 
   const FString BaseDir = IPluginManager::Get().FindPlugin(TEXT("SuperDexRobotics"))->GetBaseDir();
+#if PLATFORM_WINDOWS
   const FString LibraryDirectory =
       FPaths::Combine(BaseDir, TEXT("ThirdParty/superdex_recorder/lib/Win64"));
   const FString LibraryName = TEXT("superdex_recorder_shared.dll");
+#else
+  const FString LibraryDirectory =
+      FPaths::Combine(BaseDir, TEXT("ThirdParty/superdex_recorder/lib/Linux"));
+  const FString LibraryName = TEXT("libsuperdex_recorder_shared.so");
+#endif
 
   FPlatformProcess::PushDllDirectory(*LibraryDirectory);
   RecorderDllHandle = FPlatformProcess::GetDllHandle(*LibraryName);

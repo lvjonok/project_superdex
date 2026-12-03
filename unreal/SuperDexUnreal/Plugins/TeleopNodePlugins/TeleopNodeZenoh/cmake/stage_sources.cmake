@@ -28,6 +28,7 @@ include_guard(GLOBAL)
 #   src/common/       platform-independent sources
 #   src/Windows/      Windows sources
 #   src/Android/      POSIX sources, used on Android
+#   src/Linux/        the same POSIX sources, used on Linux
 #   src/atomic.c.inl  collections/atomic.c, which the module compiles as C++ (MSVC only has C11
 #                     <stdatomic.h> behind a flag a module can't set)
 #
@@ -35,8 +36,8 @@ include_guard(GLOBAL)
 # UnrealBuildTool's non-unity builds name object files after the source file alone and reject a
 # module with two sources of the same name, and zenoh-pico has many (three encoding.c, four
 # transport.c, ...). The sources only include "zenoh-pico/..." and system headers, so their
-# location doesn't matter. Windows/ and Android/ are folder names UnrealBuildTool skips when building
-# for another platform.
+# location doesn't matter. Windows/, Android/ and Linux/ are folder names UnrealBuildTool skips when
+# building for another platform.
 #-----------------------------------------------------------------------------
 
 function(teleop_node_zenoh_stage_zenoh_pico)
@@ -96,10 +97,10 @@ function(teleop_node_zenoh_stage_zenoh_pico)
     endforeach ()
     _teleop_node_zenoh_copy("${ARG_CONFIG_H}" "${ARG_DEST}/include/zenoh-pico/config.h")
 
-    foreach (group IN ITEMS common Android Windows)
+    foreach (group IN ITEMS common Android Linux Windows)
         if (group STREQUAL "common")
             set(group_srcs ${common_srcs})
-        elseif (group STREQUAL "Android")
+        elseif (group STREQUAL "Android" OR group STREQUAL "Linux")
             set(group_srcs ${posix_srcs})
         else ()
             set(group_srcs ${windows_srcs})

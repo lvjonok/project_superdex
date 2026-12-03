@@ -51,7 +51,7 @@ public class TeleopNodeZenoh : ModuleRules
             PrivateDefinitions.Add("ZENOH_WINDOWS");
             PublicSystemLibraries.AddRange(new string[] { "ws2_32.lib", "iphlpapi.lib", "advapi32.lib" });
         }
-        else if (Target.Platform == UnrealTargetPlatform.Android)
+        else if (Target.Platform == UnrealTargetPlatform.Android || Target.Platform == UnrealTargetPlatform.Linux)
         {
             PrivateDefinitions.Add("ZENOH_LINUX");
         }

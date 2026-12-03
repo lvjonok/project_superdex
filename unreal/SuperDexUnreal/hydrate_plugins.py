@@ -64,7 +64,7 @@ What it writes (all ignored by .gitignore)
 ------------------------------------------
     Plugins/SuperDexPhysics/ThirdParty/mochi_physics/lib/<Platform>/         mochi_physics, marl
     Plugins/SuperDexRobotics/ThirdParty/superdex_robotics/lib/<Platform>/    superdex_robotics
-    Plugins/SuperDexRobotics/ThirdParty/superdex_recorder/lib/Win64/         superdex_recorder_shared
+    Plugins/SuperDexRobotics/ThirdParty/superdex_recorder/lib/<Platform>/    superdex_recorder_shared (Win64, Linux)
     Plugins/*/ThirdParty/*/lib/Android/*_apl.xml                             Android packaging rules
     Plugins/*/Source/<Module>/ThirdParty/<library>/include                   only if missing or broken
     Plugins/TeleopNodePlugins/TeleopNodeZenoh/Source/TeleopNodeZenoh/Private/ZenohPico      zenoh-pico sources
@@ -235,7 +235,7 @@ ROBOTICS = CodePlugin(
                 "ThirdParty/superdex_robotics/lib/Win64",
                 (Lib("superdex_robotics", needs_import_lib=True),),
             ),
-            # SuperDexRecorder links this on Win64 only.
+            # SuperDexRecorder links this on Win64 and Linux.
             LibDir(
                 "ThirdParty/superdex_recorder/lib/Win64",
                 (Lib("superdex_recorder_shared", needs_import_lib=True),),
@@ -244,6 +244,9 @@ ROBOTICS = CodePlugin(
         "Linux": (
             LibDir(
                 "ThirdParty/superdex_robotics/lib/Linux", (Lib("superdex_robotics"),)
+            ),
+            LibDir(
+                "ThirdParty/superdex_recorder/lib/Linux", (Lib("superdex_recorder_shared"),)
             ),
         ),
         "Android": (
@@ -321,7 +324,7 @@ def host_platform() -> Platform:
 
 def cmake_targets(plat: Platform) -> tuple[str, ...]:
     targets = ["mochi_physics", "marl", "superdex_robotics"]
-    if plat == "Win64":
+    if plat in ("Win64", "Linux"):
         targets.append("superdex_recorder_shared")
     return tuple(targets)
 
@@ -378,10 +381,13 @@ def resolve_roots() -> Roots:
 # --- Build ------------------------------------------------------------------------------
 
 
-def linux_toolchain_args(ue_root: Path) -> list[str]:
+def linux_toolchain_args(ue_root: Path, build_dir: Path) -> list[str]:
     """CMake arguments that build like UnrealBuildTool does on Linux: the engine's bundled clang
     and sysroot, the engine's libc++ (the plugins call mochi's C++ API, so both sides must agree
-    on std::), linked statically so the libraries carry no C++ runtime of their own."""
+    on std::), linked statically so the libraries carry no C++ runtime of their own.
+
+    The settings go in a toolchain file rather than -D flags, because the recorder's Rerun SDK
+    builds Arrow as a separate CMake project and forwards only CMAKE_TOOLCHAIN_FILE to it."""
     sdks = ue_root / "Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64"
     toolchains = sorted(sdks.glob("*clang*/x86_64-unknown-linux-gnu"))
     libcxx = ue_root / "Engine/Source/ThirdParty/Unix/LibCxx"
@@ -402,18 +408,24 @@ def linux_toolchain_args(ue_root: Path) -> list[str]:
         "-D_LIBCPP_ENABLE_EXPERIMENTAL",
     ]
     link_flags = f"-fuse-ld=lld -nostdlib++ -static-libgcc -L{libcxx_lib}"
-    return [
-        f"-DCMAKE_C_COMPILER={toolchain / 'bin/clang'}",
-        f"-DCMAKE_CXX_COMPILER={toolchain / 'bin/clang++'}",
-        f"-DCMAKE_SYSROOT={toolchain}",
-        f"-DCMAKE_CXX_FLAGS={' '.join(cxx_flags)}",
-        f"-DCMAKE_SHARED_LINKER_FLAGS={link_flags}",
-        f"-DCMAKE_EXE_LINKER_FLAGS={link_flags}",
-        "-DCMAKE_CXX_STANDARD_LIBRARIES=-l:libc++.a -l:libc++abi.a -lpthread",
+    toolchain_file = build_dir / "unreal_linux_toolchain.cmake"
+    toolchain_file.parent.mkdir(parents=True, exist_ok=True)
+    toolchain_file.write_text(
+        f'set(CMAKE_C_COMPILER "{toolchain / "bin/clang"}")\n'
+        f'set(CMAKE_CXX_COMPILER "{toolchain / "bin/clang++"}")\n'
+        f'set(CMAKE_SYSROOT "{toolchain}")\n'
+        f'set(CMAKE_CXX_FLAGS_INIT "{" ".join(cxx_flags)}")\n'
+        f'set(CMAKE_SHARED_LINKER_FLAGS_INIT "{link_flags}")\n'
+        f'set(CMAKE_MODULE_LINKER_FLAGS_INIT "{link_flags}")\n'
+        f'set(CMAKE_EXE_LINKER_FLAGS_INIT "{link_flags}")\n'
+        'set(CMAKE_CXX_STANDARD_LIBRARIES "-l:libc++.a -l:libc++abi.a -lpthread")\n'
+        # Static third-party libraries (Arrow) end up inside the recorder's shared library.
+        "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n"
         # Unversioned sonames, so the libraries find each other under the names staged into
         # the plugins (libmarl.so, not libmarl.so.1).
-        "-DCMAKE_PLATFORM_NO_VERSIONED_SONAME=ON",
-    ]
+        "set(CMAKE_PLATFORM_NO_VERSIONED_SONAME ON)\n"
+    )
+    return [f"-DCMAKE_TOOLCHAIN_FILE={toolchain_file}"]
 
 
 # The NDK Unreal Engine 5.8 packages Android builds with. Unreal links its code against this NDK's
@@ -566,9 +578,9 @@ def build_natives(
             raise RuntimeError(
                 "Linux builds compile against the engine's libc++: pass --ue-root or set UE_ROOT."
             )
-        configure += linux_toolchain_args(ue_root)
-    # Only the Win64 plugins link the recorder (see `cmake_targets`).
-    configure.append(f"-DSUPERDEX_BUILD_RECORDER={'ON' if plat == 'Win64' else 'OFF'}")
+        configure += linux_toolchain_args(ue_root, build_dir)
+    # Only the Win64 and Linux plugins link the recorder (see `cmake_targets`).
+    configure.append(f"-DSUPERDEX_BUILD_RECORDER={'OFF' if plat == 'Android' else 'ON'}")
     run(configure)
     run(
         [
@@ -684,14 +696,14 @@ def stage_headers(roots: Roots) -> list[str]:
 # --- Plugin sources ---------------------------------------------------------------------
 
 
-def compiler_args(plat: Platform, ue_root: Path | None) -> list[str]:
+def compiler_args(plat: Platform, ue_root: Path | None, build_dir: Path) -> list[str]:
     """The compilers the native build uses, for CMake projects that only need to configure."""
     if plat == "Linux":
         if ue_root is None:
             raise RuntimeError(
                 "Linux builds compile against the engine's libc++: pass --ue-root or set UE_ROOT."
             )
-        return linux_toolchain_args(ue_root)
+        return linux_toolchain_args(ue_root, build_dir)
     # Mochi's CMake picks clang-cl for Ninja on Windows; do the same.
     clang_cl = shutil.which("clang-cl")
     if clang_cl is None:
@@ -714,7 +726,7 @@ def place_plugin_sources(
                 "-G",
                 "Ninja",
                 "-DCMAKE_BUILD_TYPE=Release",
-                *compiler_args(plat, ue_root),
+                *compiler_args(plat, ue_root, build_dir / plugin.name),
             ]
         )
 

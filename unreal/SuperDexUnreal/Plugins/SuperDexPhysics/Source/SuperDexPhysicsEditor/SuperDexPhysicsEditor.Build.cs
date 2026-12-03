@@ -23,12 +23,14 @@ namespace UnrealBuildTool.Rules
     {
         public SuperDexPhysicsEditor(ReadOnlyTargetRules Target) : base(Target)
         {
-            // SuperDexPhysicsEditor depends on FBX SDK and Win64-only editor infrastructure.
-            // On Linux, mark as external to skip compilation entirely.
+            // mochi is built with AVX2, which changes the layout of its SIMD types (and the structs
+            // holding them), so every module that sees mochi headers must build with AVX2 too. The
+            // editor's shared PCH is built without AVX2 and can't be reused, so these modules build their own.
             if (Target.Platform == UnrealTargetPlatform.Linux)
             {
-                Type = ModuleType.External;
-                return;
+                MinCpuArchX64 = MinimumCpuArchitectureX64.AVX2;
+                PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+                PrivatePCHHeaderFile = "Private/LinuxPCH.h";
             }
 
             CppStandard = CppStandardVersion.Cpp20;
@@ -96,13 +98,16 @@ namespace UnrealBuildTool.Rules
             }
 
             // FBX SDK dependency
-            string fbxInc = EngineDirectory + "/Source/ThirdParty/FBX/2020.2/include";
-            string fbxLib = EngineDirectory + "/Source/ThirdParty/FBX/2020.2/lib/vs2017/x64/release/libfbxsdk.lib";
-            string fbxDll = EngineDirectory + "/Binaries/ThirdParty/FBX/2020.2/Win64/libfbxsdk.dll";
-            PublicDefinitions.Add("FBXSDK_SHARED"); // We are using DLL versions of the FBX libraries
-            PublicAdditionalLibraries.Add(fbxLib);
-            RuntimeDependencies.Add(fbxDll);
-            PrivateIncludePaths.Add(Path.GetFullPath(fbxInc));
+            if (Target.Platform == UnrealTargetPlatform.Win64)
+            {
+                string fbxInc = EngineDirectory + "/Source/ThirdParty/FBX/2020.2/include";
+                string fbxLib = EngineDirectory + "/Source/ThirdParty/FBX/2020.2/lib/vs2017/x64/release/libfbxsdk.lib";
+                string fbxDll = EngineDirectory + "/Binaries/ThirdParty/FBX/2020.2/Win64/libfbxsdk.dll";
+                PublicDefinitions.Add("FBXSDK_SHARED"); // We are using DLL versions of the FBX libraries
+                PublicAdditionalLibraries.Add(fbxLib);
+                RuntimeDependencies.Add(fbxDll);
+                PrivateIncludePaths.Add(Path.GetFullPath(fbxInc));
+            }
 
             // Path to the root of the plugin (with the .uplugin file)
             string pluginRootPath = Path.GetFullPath(Path.Combine(ModuleDirectory, "../.."));

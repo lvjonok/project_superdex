@@ -59,7 +59,6 @@ T* FindAsset(const TCHAR* AssetToFind) {
 } // namespace
 
 UMochiGameInstanceSubsystem::UMochiGameInstanceSubsystem() {
-#if !PLATFORM_LINUX
   MOCHI_PROFILE_SCOPE();
   // TODO: ideally this would be in IMochiPhysicsModule, but FObjectFinder must
   // be called from a UObject constructor. Eventually, I imagine we'll have a
@@ -78,17 +77,10 @@ UMochiGameInstanceSubsystem::UMochiGameInstanceSubsystem() {
       FindAsset<UMochiModel>(TEXT("MochiModel'/SuperDexPhysics/Models/MM_Cube.MM_Cube'"));
   UMochiModel* const DefaultMochiMesh_Sphere =
       FindAsset<UMochiModel>(TEXT("MochiModel'/SuperDexPhysics/Models/MM_Sphere.MM_Sphere'"));
-#endif
 }
 
 bool UMochiGameInstanceSubsystem::ShouldCreateSubsystem(UObject* Outer) const {
-#if PLATFORM_LINUX
-  // On Linux eval builds, MochiPhysics is not used at runtime - skip subsystem
-  // creation to avoid loading mochi_physics.so and initializing the sim engine.
-  return false;
-#else
   return Super::ShouldCreateSubsystem(Outer);
-#endif
 }
 
 UMochiSceneObject* UMochiGameInstanceSubsystem::GetScene() const {

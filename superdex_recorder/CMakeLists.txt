@@ -163,9 +163,8 @@ if (TARGET superdex_robotics)
 endif ()
 
 # One shared library with the whole recorder, for the Unreal SuperDexRecorder module (it links
-# superdex_recorder_shared.dll on Win64). Mirrors the Buck target of the same name. Windows only:
-# that is the only platform the Unreal module links it on.
-if (WIN32 AND MOCHI_BUILD_SHARED AND TARGET superdex_recorder_robotics)
+# superdex_recorder_shared on Win64 and Linux). Mirrors the Buck target of the same name.
+if (MOCHI_BUILD_SHARED AND TARGET superdex_recorder_robotics)
     add_library(superdex_recorder_shared SHARED
         src/chunk_writer.cpp
         src/contact_collector.cpp
@@ -181,8 +180,11 @@ if (WIN32 AND MOCHI_BUILD_SHARED AND TARGET superdex_recorder_robotics)
     target_include_directories(superdex_recorder_shared PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
     target_link_libraries(superdex_recorder_shared
         PUBLIC mochi_core mochi_physics superdex_robotics
-        PRIVATE rerun_sdk bcrypt
+        PRIVATE rerun_sdk
     )
+    if (WIN32)
+        target_link_libraries(superdex_recorder_shared PRIVATE bcrypt)
+    endif ()
     target_compile_definitions(superdex_recorder_shared
         PUBLIC SUPERDEX_RECORDER_SHARED=1 SUPERDEX_RECORDER_WITH_ROBOTICS=1
         PRIVATE SUPERDEX_RECORDER_EXPORTS=1

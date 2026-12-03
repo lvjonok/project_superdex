@@ -343,17 +343,21 @@ EigendecompSym3x3(NdArray<V, 6> const& sym, NdArray<V, 3>& eigvals, NdArray<V, 3
 
 // The indices of the diagonal entries of `sym` in descending order.
 [[nodiscard]] MOCHI_FORCE_INLINE Int3 SortDiagonalSym3x3(Real6 const& sym) {
-  Int3 order = {0, 1, 2};
-  if (sym[order[0]] < sym[order[1]]) {
-    std::swap(order[0], order[1]);
+  // Separate ints, not an Int3: Unreal's Linux clang 18.1 packs two Int3 entries into one 64-bit
+  // register and then indexes sym with the whole register, reading far out of bounds.
+  int i0 = 0;
+  int i1 = 1;
+  int i2 = 2;
+  if (sym[i0] < sym[i1]) {
+    std::swap(i0, i1);
   }
-  if (sym[order[1]] < sym[order[2]]) {
-    std::swap(order[1], order[2]);
+  if (sym[i1] < sym[i2]) {
+    std::swap(i1, i2);
   }
-  if (sym[order[0]] < sym[order[1]]) {
-    std::swap(order[0], order[1]);
+  if (sym[i0] < sym[i1]) {
+    std::swap(i0, i1);
   }
-  return order;
+  return {i0, i1, i2};
 }
 
 } // namespace detail
