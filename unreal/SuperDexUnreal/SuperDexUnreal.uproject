@@ -46,6 +46,10 @@
 		{
 			"Name": "AndroidInput",
 			"Enabled": true
+		},
+		{
+			"Name": "PixelStreaming2",
+			"Enabled": true
 		}
 	]
 }

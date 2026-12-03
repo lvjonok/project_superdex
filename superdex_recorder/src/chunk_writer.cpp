@@ -39,7 +39,11 @@ void SetRerunError(rerun::Error const& rerunError, mochi::Error& error, char con
   error.SetFirstError(description, __FILE__, __LINE__);
 }
 
-void WriteChunk(rerun::RecordingStream& stream, SeriesChunk const& chunk, mochi::Error& error) {
+void WriteChunk(
+    rerun::RecordingStream& stream,
+    rerun::RecordingStream* liveStream,
+    SeriesChunk const& chunk,
+    mochi::Error& error) {
   std::vector<rerun::ComponentColumn> componentColumns;
   chunk.rows->BuildColumns(componentColumns, error);
   MOCHI_ERROR_RETURN(error);
@@ -62,6 +66,13 @@ void WriteChunk(rerun::RecordingStream& stream, SeriesChunk const& chunk, mochi:
             std::string{kWallTimeTimeline},
             rerun::Collection<double>::borrow(chunk.wallTimesSec),
             rerun::SortingStatus::Sorted));
+  }
+  if (liveStream != nullptr) {
+    (void)liveStream->try_send_columns(
+        chunk.entityPath,
+        rerun::Collection<rerun::TimeColumn>::borrow(timeColumns.data(), timeColumns.size()),
+        rerun::Collection<rerun::ComponentColumn>::borrow(
+            componentColumns.data(), componentColumns.size()));
   }
   SetRerunError(
       stream.try_send_columns(
@@ -126,10 +137,12 @@ void ChunkPool::BeginEpisode() {
 
 ChunkWriter::ChunkWriter(
     rerun::RecordingStream& stream,
+    rerun::RecordingStream* liveStream,
     size_t chunkMaxBytes,
     double chunkMaxDurationSec,
     std::shared_ptr<ChunkPool> pool)
     : _stream{stream},
+      _liveStream{liveStream},
       _pool{std::move(pool)},
       _chunkMaxBytes{chunkMaxBytes},
       _chunkMaxDurationSec{chunkMaxDurationSec},
@@ -247,7 +260,7 @@ void ChunkWriter::Run() {
     for (auto& chunk : chunks) {
       mochi::Error error;
       if (!_failed.load(std::memory_order_relaxed)) {
-        WriteChunk(_stream, chunk, error);
+        WriteChunk(_stream, _liveStream, chunk, error);
       }
       bool const discarding = _state.Mutate([&](State& state) {
         state.pendingBytes -= chunk.numBytes;

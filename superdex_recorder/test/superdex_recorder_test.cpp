@@ -149,7 +149,7 @@ bool KeepsWrittenChunk(size_t chunkMaxBytes, double chunkMaxDurationSec, size_t 
   auto const pool = std::make_shared<detail::ChunkPool>();
   mochi::Error error;
   {
-    detail::ChunkWriter writer{stream, chunkMaxBytes, chunkMaxDurationSec, pool};
+    detail::ChunkWriter writer{stream, nullptr, chunkMaxBytes, chunkMaxDurationSec, pool};
     writer.Submit(MakeChunk("data/test", 0, numBytes));
     writer.Finish(error);
   }
@@ -169,7 +169,7 @@ TEST(ChunkWriterTest, KeepsTheEmptiedBuffersOfWrittenChunksThatAreNotOversized) 
   mochi::Error error;
   {
     // Chunks over twice the byte limit are not kept.
-    detail::ChunkWriter writer{stream, 100, 0.0, pool};
+    detail::ChunkWriter writer{stream, nullptr, 100, 0.0, pool};
     writer.Submit(MakeChunk("data/small", 0, 200));
     writer.Submit(MakeChunk("data/large", 0, 201));
     writer.Finish(error);

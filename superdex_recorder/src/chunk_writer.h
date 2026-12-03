@@ -87,8 +87,10 @@ class ChunkWriter final {
   MOCHI_DECLARE_NO_COPY_NO_MOVE(ChunkWriter)
 
  public:
+  /* liveStream, if not null, also gets every chunk; failing to send it there is ignored. */
   ChunkWriter(
       rerun::RecordingStream& stream,
+      rerun::RecordingStream* liveStream,
       size_t chunkMaxBytes,
       double chunkMaxDurationSec,
       std::shared_ptr<ChunkPool> pool);
@@ -134,6 +136,7 @@ class ChunkWriter final {
   void Stop(bool discard);
 
   rerun::RecordingStream& _stream;
+  rerun::RecordingStream* const _liveStream;
   std::shared_ptr<ChunkPool> const _pool;
   size_t const _chunkMaxBytes = 0;
   double const _chunkMaxDurationSec = 0.0;

@@ -31,6 +31,8 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
+#include <map>
+#include <mutex>
 #include <random>
 #include <string_view>
 #include <system_error>
@@ -117,6 +119,27 @@ std::string UtcNowNanoseconds() {
           .count());
 }
 
+// One server per port serves the live episodes of every recorder in the process, so that a second
+// recorder doesn't fail to bind the port while the first or its episodes are alive.
+std::shared_ptr<rerun::RecordingStream> GetLiveServer(uint16_t port) {
+  static std::mutex mutex;
+  static std::map<uint16_t, std::weak_ptr<rerun::RecordingStream>> servers;
+  std::lock_guard const lock{mutex};
+  auto server = servers[port].lock();
+  if (server != nullptr) {
+    return server;
+  }
+  server = std::make_shared<rerun::RecordingStream>("superdex_live_server");
+  auto const url = server->serve_grpc("0.0.0.0", port);
+  if (url.is_err()) {
+    MOCHI_LOG_ERROR("Failed to serve live episodes: %s", url.error.description.c_str());
+    return nullptr;
+  }
+  MOCHI_LOG("Serving live episodes at %s", url.value.c_str());
+  servers[port] = server;
+  return server;
+}
+
 } // namespace
 
 // Rerun splits an entity's separately logged static rows into chunks by datatype and by flush
@@ -124,6 +147,17 @@ std::string UtcNowNanoseconds() {
 // one entity keeps its last batch.
 struct Episode::StaticRows {
   std::map<std::string, std::vector<rerun::ComponentBatch>> batchesByEntity;
+  // The live view gets each constant as it is written, since the file gets them only at commit.
+  rerun::RecordingStream* liveStream = nullptr;
+
+  void Add(std::string_view entityPath, rerun::Collection<rerun::ComponentBatch> const& batches) {
+    auto& row = batchesByEntity[std::string{entityPath}];
+    row.insert(row.end(), batches.begin(), batches.end());
+    if (liveStream != nullptr) {
+      (void)liveStream->try_log_serialized_batches(
+          entityPath, /*static_=*/true, batches.to_vector());
+    }
+  }
 };
 
 struct Episode::SeriesPaths {
@@ -136,16 +170,21 @@ Episode::Episode(
     std::filesystem::path temporaryPath,
     std::filesystem::path outputPath,
     std::unique_ptr<rerun::RecordingStream> stream,
+    std::shared_ptr<rerun::RecordingStream> liveServer,
+    std::unique_ptr<rerun::RecordingStream> liveStream,
     RecorderConfig const& config,
     std::shared_ptr<detail::ChunkPool> pool)
     : _episodeId{std::move(episodeId)},
       _temporaryPath{std::move(temporaryPath)},
       _outputPath{std::move(outputPath)},
       _stream{std::move(stream)},
-      _staticRows{std::make_unique<StaticRows>()},
+      _liveServer{std::move(liveServer)},
+      _liveStream{std::move(liveStream)},
+      _staticRows{std::make_unique<StaticRows>(StaticRows{.liveStream = _liveStream.get()})},
       _seriesPaths{std::make_unique<SeriesPaths>()},
       _writer{std::make_unique<detail::ChunkWriter>(
           *_stream,
+          _liveStream.get(),
           config.chunkMaxBytes,
           config.chunkMaxDurationSec,
           std::move(pool))} {}
@@ -258,8 +297,7 @@ DeformableMeshSeries* Episode::CreateDeformableMeshSeries(
     SetRerunError(batches.error, error, "Failed to encode constant mesh triangles.");
     return nullptr;
   }
-  auto& row = _staticRows->batchesByEntity[std::string{entityPath}];
-  row.insert(row.end(), batches.value.begin(), batches.value.end());
+  _staticRows->Add(entityPath, batches.value);
 
   auto series = std::make_unique<DeformableMeshSeries>(entityPath, numVertices);
   auto* const result = series.get();
@@ -328,7 +366,7 @@ void Episode::WriteConstantTexts(
     SetRerunError(batch.error, error, "Failed to encode constant text data.");
     return;
   }
-  _staticRows->batchesByEntity[std::string{entityPath}].push_back(std::move(batch.value));
+  _staticRows->Add(entityPath, {std::move(batch.value)});
 }
 
 void Episode::WriteConstantScalars(
@@ -356,7 +394,7 @@ void Episode::WriteConstantScalars(
     SetRerunError(batch.error, error, "Failed to encode constant scalar data.");
     return;
   }
-  _staticRows->batchesByEntity[std::string{entityPath}].push_back(std::move(batch.value));
+  _staticRows->Add(entityPath, {std::move(batch.value)});
 }
 
 void Episode::WriteConstantPose(
@@ -462,8 +500,7 @@ void Episode::WriteMesh(
     SetRerunError(batches.error, error, "Failed to encode constant mesh data.");
     return;
   }
-  auto& row = _staticRows->batchesByEntity[std::string{entityPath}];
-  row.insert(row.end(), batches.value.begin(), batches.value.end());
+  _staticRows->Add(entityPath, batches.value);
 }
 
 void Episode::WriteKeypointSkeleton(
@@ -534,9 +571,8 @@ void Episode::WriteKeypointSkeleton(
         "Failed to encode constant keypoint skeleton data.");
     return;
   }
-  auto& row = _staticRows->batchesByEntity[std::string{entityPath}];
-  row.insert(row.end(), contextBatches.value.begin(), contextBatches.value.end());
-  row.insert(row.end(), pointBatches.value.begin(), pointBatches.value.end());
+  _staticRows->Add(entityPath, contextBatches.value);
+  _staticRows->Add(entityPath, pointBatches.value);
 }
 
 void Episode::CommitSync(mochi::Error& error) {
@@ -743,7 +779,9 @@ bool Episode::RemoveTemporaryFile(mochi::Error* error) {
 }
 
 Recorder::Recorder(RecorderConfig const& config)
-    : _config(config), _pool{std::make_shared<detail::ChunkPool>()} {}
+    : _config(config),
+      _liveServer{config.livePort != 0 ? GetLiveServer(config.livePort) : nullptr},
+      _pool{std::make_shared<detail::ChunkPool>()} {}
 
 Recorder::~Recorder() = default;
 
@@ -782,12 +820,26 @@ std::unique_ptr<Episode> Recorder::BeginEpisode(
     MOCHI_ERROR_SET(error, "Failed to create the episode Rerun recording stream.");
     return nullptr;
   }
+  std::unique_ptr<rerun::RecordingStream> liveStream;
+  if (_config.livePort != 0) {
+    MOCHI_ERROR_IF(_liveServer == nullptr, error, "The live Rerun server failed to start.");
+    MOCHI_ERROR_RETURN(error, nullptr);
+    liveStream = std::make_unique<rerun::RecordingStream>(kApplicationId, episodeId);
+    SetRerunError(
+        liveStream->connect_grpc(
+            "rerun+http://127.0.0.1:" + std::to_string(_config.livePort) + "/proxy"),
+        error,
+        "Failed to connect to the live Rerun server.");
+    MOCHI_ERROR_RETURN(error, nullptr);
+  }
 
   auto episode = std::unique_ptr<Episode>{new Episode{
       std::move(episodeId),
       std::move(temporaryPath),
       std::move(outputPath),
       std::move(stream),
+      _liveServer,
+      std::move(liveStream),
       _config,
       _pool}};
   SetRerunError(

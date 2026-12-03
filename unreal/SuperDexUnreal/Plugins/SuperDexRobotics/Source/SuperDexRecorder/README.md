@@ -42,6 +42,16 @@ recording: keep it consistent per name and interpret the values when reading.
 Set `bRequireSceneArchive` to false to record a level that has no scene archive; the episode then
 stores no `scene.archive` reference and can't be rebuilt offline from an archive.
 
+## Live view
+
+Pass `-SuperDexRerunLive` (or `-SuperDexRerunLive=<port>`) to also serve every episode to Rerun
+0.33 viewers while it records: `rerun --connect rerun+http://<host>:9876/proxy`, or through
+`ssh -L 9876:localhost:9876 <host>` with `localhost`. The game serves on all interfaces and keeps
+up to 1 GiB, so a viewer that connects late gets the episode from its start. Each episode is its
+own recording. Constants such as meshes arrive when the episode begins, samples every tenth of a
+simulated second: the flag writes the RRD in chunks that short instead of ten seconds, which
+roughly doubles its size. Its contents are otherwise unchanged.
+
 ## Blueprint
 
 Place a `SuperDex Recorder` actor (`ASuperDexRecorder`) in the level; Blueprint subclasses of it can

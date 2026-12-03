@@ -87,6 +87,11 @@ struct RecorderConfig {
    * also disables reusing chunk buffers (see Recorder). */
   size_t chunkMaxBytes = 8'000'000; // 8 MB
   double chunkMaxDurationSec = 10.0;
+  /* @brief Nonzero also streams each episode, without changing its RRD, to Rerun viewers that
+   * connect to rerun+http://<host>:livePort/proxy. The process serves it on all interfaces and
+   * buffers up to 1 GiB for viewers that connect late. Constants arrive as they are written and
+   * samples once per chunk, so lower chunkMaxDurationSec for a smooth view. */
+  uint16_t livePort = 0;
 };
 
 struct EpisodeMetadata {
@@ -215,6 +220,8 @@ class SUPERDEX_RECORDER_API Episode final {
       std::filesystem::path temporaryPath,
       std::filesystem::path outputPath,
       std::unique_ptr<rerun::RecordingStream> stream,
+      std::shared_ptr<rerun::RecordingStream> liveServer,
+      std::unique_ptr<rerun::RecordingStream> liveStream,
       RecorderConfig const& config,
       std::shared_ptr<detail::ChunkPool> pool);
 
@@ -233,6 +240,10 @@ class SUPERDEX_RECORDER_API Episode final {
   std::filesystem::path _temporaryPath;
   std::filesystem::path _outputPath;
   std::unique_ptr<rerun::RecordingStream> _stream;
+  // Null unless RecorderConfig::livePort is set. The stream connects to the server, which it
+  // outlives: destroying a stream that cannot connect waits until it can.
+  std::shared_ptr<rerun::RecordingStream> _liveServer;
+  std::unique_ptr<rerun::RecordingStream> _liveStream;
   std::unique_ptr<StaticRows> _staticRows;
   std::vector<std::unique_ptr<Series>> _series;
   // The series' entity paths, so that creating a series checks for a duplicate in constant time.
@@ -262,6 +273,7 @@ class SUPERDEX_RECORDER_API Recorder final {
 
  private:
   RecorderConfig _config;
+  std::shared_ptr<rerun::RecordingStream> _liveServer;
   // Written chunks' buffers, which the series of its episodes continue in.
   std::shared_ptr<detail::ChunkPool> _pool;
 };

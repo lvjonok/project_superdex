@@ -146,8 +146,17 @@ bool FSuperDexSceneRecorder::BeginEpisode(
   const FString OutputDirectory = ResolveOutputDirectory(Config.OutputDirectory);
   if (Recorder == nullptr ||
       !OutputDirectory.Equals(RecorderOutputDirectory, ESearchCase::CaseSensitive)) {
-    Recorder = std::make_unique<superdex::recorder::Recorder>(
-        superdex::recorder::RecorderConfig{std::filesystem::path{ToUtf8(OutputDirectory)}});
+    superdex::recorder::RecorderConfig RecorderConfig{
+        std::filesystem::path{ToUtf8(OutputDirectory)}};
+    // -SuperDexRerunLive[=<port>] also serves episodes to Rerun viewers, on port 9876 by default,
+    // in chunks of a tenth of a simulated second instead of ten.
+    int32 LivePort = 9876;
+    if (FParse::Value(FCommandLine::Get(), TEXT("SuperDexRerunLive="), LivePort) ||
+        FParse::Param(FCommandLine::Get(), TEXT("SuperDexRerunLive"))) {
+      RecorderConfig.livePort = static_cast<uint16_t>(LivePort);
+      RecorderConfig.chunkMaxDurationSec = 0.1;
+    }
+    Recorder = std::make_unique<superdex::recorder::Recorder>(RecorderConfig);
     RecorderOutputDirectory = OutputDirectory;
   }
   mochi::Error Error;
