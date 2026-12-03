@@ -1,0 +1,39 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "SuperDex Meta Teleop Pose Source",
+	"Description": "Tracked hand poses from the meta-teleop Quest app's UDP hand stream (finger_joints) for SuperDex Robotics. No OpenXR runtime needed.",
+	"Category": "SuperDex",
+	"CreatedBy": "",
+	"CreatedByURL": "",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "SuperDexMetaTeleopPoseSource",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64",
+				"Linux"
+			]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "SuperDexRobotics",
+			"Enabled": true
+		},
+		{
+			"Name": "SuperDexOpenXRPoseSource",
+			"Enabled": true
+		}
+	]
+}

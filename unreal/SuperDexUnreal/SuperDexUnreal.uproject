@@ -24,6 +24,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "SuperDexMetaTeleopPoseSource",
+			"Enabled": true
+		},
+		{
 			"Name": "OpenXR",
 			"Enabled": true
 		},

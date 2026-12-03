@@ -7,6 +7,7 @@ your project uses.
 | Plugin | Pose source | Needs |
 | --- | --- | --- |
 | SuperDexOpenXRPoseSource | `USuperDexOpenXRPoseSource`: OpenXR hand tracking (XR_EXT_hand_tracking), on the OpenXR skeleton | Epic's OpenXR and OpenXRHandTracking plugins |
+| SuperDexMetaTeleopPoseSource | `USuperDexMetaTeleopPoseSource`: the meta-teleop Quest app's UDP hand stream, on the OpenXR skeleton | SuperDexOpenXRPoseSource; no XR runtime |
 
 ## How a pose source plugin works
 
